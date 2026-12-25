@@ -3,20 +3,34 @@
 #include <stdlib.h>
 #include <string.h>  // For memcpy
 
+static SSD1306_t SSD1306;
+static SSD1306_Error_t transferStatus;
+
 #if defined(SSD1306_USE_I2C)
 
 void ssd1306_Reset(void) {
     /* for I2C - do nothing */
 }
 
-// Send a byte to the command register
+static void ssd1306_I2CWrite(uint8_t control, uint8_t* buffer, size_t size) {
+    // Stop at the first failed transfer, including during the init sequence.
+    if (transferStatus != SSD1306_OK) {
+        return;
+    }
+    if (HAL_I2C_Mem_Write(&SSD1306_I2C_PORT, SSD1306_I2C_ADDR, control, 1,
+                          buffer, size, SSD1306_I2C_TIMEOUT_MS) != HAL_OK) {
+        transferStatus = SSD1306_ERR;
+        SSD1306.Initialized = 0;
+    }
+}
+
 void ssd1306_WriteCommand(uint8_t byte) {
-    HAL_I2C_Mem_Write(&SSD1306_I2C_PORT, SSD1306_I2C_ADDR, 0x00, 1, &byte, 1, HAL_MAX_DELAY);
+    ssd1306_I2CWrite(0x00, &byte, 1);
 }
 
 // Send data
 void ssd1306_WriteData(uint8_t* buffer, size_t buff_size) {
-    HAL_I2C_Mem_Write(&SSD1306_I2C_PORT, SSD1306_I2C_ADDR, 0x40, 1, buffer, buff_size, HAL_MAX_DELAY);
+    ssd1306_I2CWrite(0x40, buffer, buff_size);
 }
 
 #elif defined(SSD1306_USE_SPI)
@@ -56,8 +70,9 @@ void ssd1306_WriteData(uint8_t* buffer, size_t buff_size) {
 // Screenbuffer
 static uint8_t SSD1306_Buffer[SSD1306_BUFFER_SIZE];
 
-// Screen object
-static SSD1306_t SSD1306;
+uint8_t ssd1306_IsReady(void) {
+    return SSD1306.Initialized;
+}
 
 /* Fills the Screenbuffer with values from a given buffer of a fixed length */
 SSD1306_Error_t ssd1306_FillBuffer(uint8_t* buf, uint32_t len) {
@@ -71,6 +86,8 @@ SSD1306_Error_t ssd1306_FillBuffer(uint8_t* buf, uint32_t len) {
 
 /* Initialize the oled screen */
 void ssd1306_Init(void) {
+    SSD1306.Initialized = 0;
+    transferStatus = SSD1306_OK;
     // Reset OLED
     ssd1306_Reset();
 
@@ -168,7 +185,7 @@ void ssd1306_Init(void) {
     SSD1306.CurrentX = 0;
     SSD1306.CurrentY = 0;
     
-    SSD1306.Initialized = 1;
+    SSD1306.Initialized = (transferStatus == SSD1306_OK);
 }
 
 /* Fill the whole screen with the given color */
@@ -185,6 +202,9 @@ void ssd1306_UpdateScreen(void) {
     //  * 64px   ==  8 pages
     //  * 128px  ==  16 pages
     for(uint8_t i = 0; i < SSD1306_HEIGHT/8; i++) {
+        if (transferStatus != SSD1306_OK) {
+            return;
+        }
         ssd1306_WriteCommand(0xB0 + i); // Set the current RAM page address.
         ssd1306_WriteCommand(0x00 + SSD1306_X_OFFSET_LOWER);
         ssd1306_WriteCommand(0x10 + SSD1306_X_OFFSET_UPPER);
