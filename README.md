@@ -844,8 +844,16 @@ If STM32 returns a valid saved configuration, the GUI updates the `Set Point`, `
 Use **Min**, **Max** and **Step (°C)** above the plot, then press
 **Apply** or Enter. **Reset** restores −60 to 160 °C in 5 °C steps
 (45 marks including both endpoints). The step must be positive and divide
-the range evenly, with at most 501 marks. When space is limited, the GUI
-keeps all marks but skips some intermediate labels.
+the range evenly, with at most 501 marks.
+
+For wide ranges such as −100 to 900 °C in 5 °C steps (201 marks), the plot
+shows a window of the scale with approximately 18 pixels per division.
+Blue triangles above and below the temperature labels indicate where more
+of the scale is available. Click a triangle to move one division, drag the
+vertical scrollbar or use the mouse wheel over the graph. The PWM axis
+does not scroll. The view follows the
+measured temperature when it leaves the window until you scroll manually.
+Press **Apply** to center the view again and resume tracking.
 
 The scale is saved in `~/.stm32_pid_graph.json`, separately from PID
 settings. Changing it does not clear measurements, send UART commands,

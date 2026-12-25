@@ -20,6 +20,7 @@ from matplotlib.ticker import MaxNLocator
 
 DEFAULT_TEMPERATURE_SCALE = (-60.0, 160.0, 5.0)
 MAX_TEMPERATURE_MARKS = 501
+TEMPERATURE_CELL_PX = 18
 
 
 def temperature_ticks(minimum, maximum, step):
@@ -754,6 +755,17 @@ class PIDTemperatureControllerGUI:
         self.ax.set_xlim(0, 100)
         self.ax.grid(True)
 
+        arrow_style = dict(
+            xycoords="axes fraction", textcoords="offset points",
+            ha="center", va="center", fontsize=16, color="#0969b4", visible=False
+        )
+        self.temperature_up = self.ax.annotate(
+            "\u25b2", (0, 1), xytext=(-19, 19), **arrow_style
+        )
+        self.temperature_down = self.ax.annotate(
+            "\u25bc", (0, 0), xytext=(-19, -19), **arrow_style
+        )
+
         self.ax_pid = self.ax.twinx()
         self.ax_pid.set_ylabel("PID Output / PWM (%)")
         self.ax_pid.set_ylim(0, 100)
@@ -787,9 +799,14 @@ class PIDTemperatureControllerGUI:
         self.ax.legend(lines1 + lines2, labels1 + labels2, loc="upper right")
 
         self.canvas = FigureCanvasTkAgg(self.figure, master=graph_frame)
+        self.temperature_scrollbar = ttk.Scrollbar(
+            graph_frame, orient=tk.VERTICAL, command=self.scroll_temperature
+        )
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.load_temperature_scale()
-        self.canvas.mpl_connect("resize_event", self.fit_temperature_labels)
+        self.canvas.mpl_connect("resize_event", self.resize_temperature_view)
+        self.canvas.mpl_connect("scroll_event", self.on_temperature_wheel)
+        self.canvas.mpl_connect("button_press_event", self.on_temperature_arrow)
 
     def load_temperature_scale(self):
         try:
@@ -825,23 +842,76 @@ class PIDTemperatureControllerGUI:
         for field, value in zip(self.scale_fields, scale):
             field.set(f"{value:.12g}")
         self.scale_count.set(f"{len(ticks)} marks")
-        self.ax.set_yticks(ticks)
-        self.ax.set_ylim(scale[0], scale[1])
-        self.fit_temperature_labels()
+        self.temperature_marks = ticks
+        self.manual_temperature_center = None
+        self.resize_temperature_view()
+
+    def resize_temperature_view(self, _event=None):
+        total = len(self.temperature_marks) - 1
+        height = self.ax.bbox.height
+        # Keep the original 45-mark scale fully visible in a normal window.
+        if total <= 44 and height >= total * 10:
+            self.visible_intervals = total
+        else:
+            self.visible_intervals = min(total, max(1, int(height / TEMPERATURE_CELL_PX)))
+
+        bar = self.temperature_scrollbar
+        if self.visible_intervals < total and not bar.winfo_manager():
+            bar.pack(side=tk.RIGHT, fill=tk.Y, before=self.canvas.get_tk_widget())
+        elif self.visible_intervals == total and bar.winfo_manager():
+            bar.pack_forget()
+
+        if self.manual_temperature_center is None:
+            self.center_temperature_view(self.current_temperature)
+        else:
+            self.draw_temperature_view(round(self.manual_temperature_center - self.visible_intervals / 2))
+
+    def center_temperature_view(self, target):
+        if target is None or not math.isfinite(target):
+            target = self.current_setpoint
+        marks = self.temperature_marks
+        center = min(range(len(marks)), key=lambda i: abs(marks[i] - target))
+        self.draw_temperature_view(center - self.visible_intervals // 2)
+
+    def draw_temperature_view(self, first):
+        total = len(self.temperature_marks) - 1
+        first = max(0, min(first, total - self.visible_intervals))
+        last = first + self.visible_intervals
+        self.first_temperature_mark = first
+        ticks = self.temperature_marks[first:last + 1]
+        spacing_px = self.ax.bbox.height / self.visible_intervals
+        font_size = min(10, max(8, spacing_px * 0.8) * 72 / self.figure.dpi)
+        self.ax.set_yticks(ticks, labels=[f"{v:.12g}" for v in ticks], fontsize=font_size)
+        self.ax.set_ylim(ticks[0], ticks[-1])
+        self.temperature_up.set_visible(last < total)
+        self.temperature_down.set_visible(first > 0)
+        # Tk scroll positions increase downwards, temperature increases upwards.
+        self.temperature_scrollbar.set((total - last) / total, (total - first) / total)
         self.canvas.draw_idle()
 
-    def fit_temperature_labels(self, _event=None):
-        # Keep all grid marks; only thin the text if the window is too short.
-        ticks = self.ax.get_yticks()
-        spacing_px = self.ax.bbox.height / (len(ticks) - 1)
-        stride = max(1, math.ceil(10 / max(spacing_px, 0.01)))
-        font_size = min(10, max(8, spacing_px * 0.8) * 72 / self.figure.dpi)
-        labels = [
-            f"{value:.12g}" if i in (0, len(ticks) - 1)
-            or (i % stride == 0 and i + stride < len(ticks)) else ""
-            for i, value in enumerate(ticks)
-        ]
-        self.ax.set_yticklabels(labels, fontsize=font_size)
+    def scroll_temperature(self, action, value, unit=None):
+        total = len(self.temperature_marks) - 1
+        if self.visible_intervals == total:
+            return
+        if action == "moveto":
+            first = total - self.visible_intervals - round(float(value) * total)
+        else:
+            amount = self.visible_intervals if unit == "pages" else 1
+            first = self.first_temperature_mark - int(value) * amount
+        self.draw_temperature_view(first)
+        self.manual_temperature_center = self.first_temperature_mark + self.visible_intervals / 2
+
+    def on_temperature_wheel(self, event):
+        if event.step:
+            self.scroll_temperature("scroll", -1 if event.step > 0 else 1, "units")
+
+    def on_temperature_arrow(self, event):
+        if event.button != 1:
+            return
+        for arrow, direction in ((self.temperature_up, -1), (self.temperature_down, 1)):
+            if arrow.get_visible() and arrow.contains(event)[0]:
+                self.scroll_temperature("scroll", direction, "units")
+                break
 
     def create_value_row(self, parent, label_text, text_variable, row):
         parent.grid_columnconfigure(1, weight=1)
@@ -1320,6 +1390,14 @@ class PIDTemperatureControllerGUI:
         self.pid_output_line.set_data(self.time_data, self.pid_output_data)
 
         if len(self.time_data) >= 1:
+            if self.manual_temperature_center is None:
+                low, high = self.ax.get_ylim()
+                temperature = self.temperature_data[-1]
+                if (temperature < low and low > self.temperature_marks[0]) or (
+                    temperature > high and high < self.temperature_marks[-1]
+                ):
+                    self.center_temperature_view(temperature)
+
             x_min = self.time_data[0]
             x_max = self.time_data[-1]
 
