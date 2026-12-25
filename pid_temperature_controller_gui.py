@@ -15,10 +15,14 @@ import serial.tools.list_ports
 
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 
 
 class PIDTemperatureControllerGUI:
+    TEMP_MIN_C = -60.0
+    TEMP_MAX_C = 160.0
+    TEMP_TICK_STEP_C = 5.0
+
     UART_VALUE_PATTERN = re.compile(
         r"([A-Za-z][A-Za-z0-9_ °C%/-]*)\s*[:=]\s*"
         r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
@@ -711,11 +715,9 @@ class PIDTemperatureControllerGUI:
         self.ax.set_xlabel("Sample")
         self.ax.set_ylabel("Temperature / Set Point (°C)")
         self.ax.set_xlim(0, 100)
-        self.ax.set_ylim(0, 320)
         self.ax.grid(True)
 
-        self.ax.yaxis.set_major_locator(MaxNLocator(nbins=8))
-        self.ax.yaxis.set_major_formatter(FuncFormatter(self.format_y_axis))
+        self.configure_temperature_axis()
 
         self.ax_pid = self.ax.twinx()
         self.ax_pid.set_ylabel("PID Output / PWM (%)")
@@ -1062,6 +1064,18 @@ class PIDTemperatureControllerGUI:
 
         return f"{value:.0f}"
 
+    @staticmethod
+    def format_temperature_y_axis(value, _):
+        if abs(value - round(value)) < 1e-6:
+            return f"{int(round(value))}°C"
+        return f"{value:.1f}°C"
+
+    def configure_temperature_axis(self):
+        self.ax.set_ylim(self.TEMP_MIN_C, self.TEMP_MAX_C)
+        self.ax.yaxis.set_major_locator(MultipleLocator(self.TEMP_TICK_STEP_C))
+        self.ax.yaxis.set_major_formatter(FuncFormatter(self.format_temperature_y_axis))
+        self.ax.tick_params(axis="y", labelsize=7)
+
     def set_dynamic_ylim(self, axis, values, min_span, margin_ratio=0.15):
         y_min = min(values)
         y_max = max(values)
@@ -1268,14 +1282,13 @@ class PIDTemperatureControllerGUI:
             ]
 
             if left_values:
-                self.ax.set_ylim(0, 320)
+                self.configure_temperature_axis()
 
             if right_values:
                 self.set_dynamic_ylim(self.ax_pid, right_values, min_span=10.0)
             else:
                 self.ax_pid.set_ylim(0, 100)
 
-            self.ax.yaxis.set_major_locator(MaxNLocator(nbins=8))
             self.ax_pid.yaxis.set_major_locator(MaxNLocator(nbins=8))
 
         self.canvas.draw_idle()
@@ -1941,7 +1954,7 @@ class PIDTemperatureControllerGUI:
         self.sample_index = 0
 
         self.ax.set_xlim(0, 100)
-        self.ax.set_ylim(0, 320)
+        self.configure_temperature_axis()
         self.ax_pid.set_ylim(0, 100)
 
         self.reset_metrics()
