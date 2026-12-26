@@ -1358,7 +1358,7 @@ class PIDTemperatureControllerGUI:
             self.clear_graph()
 
     def on_gain_preset_selected(self, _event=None):
-        self.apply_gain_preset(send_to_stm=False, show_message=False)
+        self.apply_gain_preset()
 
     def get_selected_gain_preset(self):
         preset_name = self.gain_preset_combo.get().strip()
@@ -1372,7 +1372,7 @@ class PIDTemperatureControllerGUI:
 
         return preset_name, self.PID_GAIN_PRESETS[preset_name]
 
-    def apply_gain_preset(self, send_to_stm=False, show_message=True):
+    def apply_gain_preset(self, send_to_stm=False):
         selected = self.get_selected_gain_preset()
 
         if selected is None:
@@ -1385,11 +1385,12 @@ class PIDTemperatureControllerGUI:
         self.set_entry_value(self.kd_entry, gains["kd"])
 
         self.current_gain_preset = gains["rule"]
-        self.gain_preset_info_var.set(
-            f"{preset_name}: Kp={self.format_gain(gains['kp'])}, "
+        gain_summary = (
+            f"Kp={self.format_gain(gains['kp'])}, "
             f"Ki={self.format_gain(gains['ki'])}, "
             f"Kd={self.format_gain(gains['kd'])}"
         )
+        self.gain_preset_info_var.set(f"{preset_name}: {gain_summary}")
 
         if send_to_stm:
             if not self.serial_port or not self.serial_port.is_open:
@@ -1410,24 +1411,15 @@ class PIDTemperatureControllerGUI:
                 if not self.send_uart_command(command):
                     return False
 
+            self.gain_preset_info_var.set(
+                f"Sent at {datetime.now():%H:%M:%S} - {preset_name}\n{gain_summary}"
+            )
             self.clear_graph()
-
-        if show_message:
-            if send_to_stm:
-                messagebox.showinfo(
-                    "Preset Gains Sent",
-                    f"{preset_name} gains were applied and sent to STM32."
-                )
-            else:
-                messagebox.showinfo(
-                    "Preset Gains Applied",
-                    f"{preset_name} gains were applied to the GUI fields."
-                )
 
         return True
 
     def send_gain_preset(self):
-        self.apply_gain_preset(send_to_stm=True, show_message=True)
+        self.apply_gain_preset(send_to_stm=True)
 
 
     def get_current_pid_config(self):
