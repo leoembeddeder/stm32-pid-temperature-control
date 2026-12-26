@@ -57,6 +57,7 @@ typedef enum {
 #define RX_BUFFER_SIZE              96
 
 #define CONTROL_PERIOD_MS           1000U
+#define OLED_RETRY_MS               5000U
 
 #define DEFAULT_SETPOINT_C          25.0f
 #define DEFAULT_KP                  8.0f
@@ -173,6 +174,7 @@ static float GetAutotuneTargetFromSetPoint(void);
 static const char* GetControlModeString(void);
 static const char* GetAutotuneModeString(void);
 static void SetFanPWMPercent(float percent);
+static void UpdateOLED(uint8_t pwmPercent);
 static void StartAutotune(void);
 static void StopAutotune(void);
 static void ApplyAutotuneGainsToPID(void);
@@ -265,6 +267,35 @@ static void SetFanPWMPercent(float percent) {
 	}
 
 	__HAL_TIM_SET_COMPARE(&FAN_PWM_TIMER, FAN_PWM_CHANNEL, compare);
+}
+
+static void UpdateOLED(uint8_t pwmPercent) {
+	static uint32_t lastFailure;
+	static uint8_t retryPending;
+
+	if (!ssd1306_IsReady()) {
+		if (retryPending && HAL_GetTick() - lastFailure < OLED_RETRY_MS) {
+			return;
+		}
+		ssd1306_Init();
+		if (ssd1306_IsReady()) {
+			LOG_INFO("OLED initialized");
+		}
+	}
+
+	if (ssd1306_IsReady()) {
+		displayMainMenu(temperatureSetPoint, temperature, pwmPercent);
+	}
+
+	if (!ssd1306_IsReady()) {
+		if (!retryPending) {
+			LOG_WARNING("OLED unavailable, will retry");
+		}
+		lastFailure = HAL_GetTick();
+		retryPending = 1U;
+	} else {
+		retryPending = 0U;
+	}
 }
 
 static void StartAutotune(void) {
@@ -664,10 +695,7 @@ int main(void) {
 	/* USER CODE BEGIN 2 */
 	loggerInit(LOG_LEVEL_INFO);
 
-	ssd1306_Init();
-	LOG_INFO("OLED initialized");
-
-	displayMainMenu(temperatureSetPoint, 0.0f, 0);
+	UpdateOLED(0);
 
 	BME280_GetDefaultConfig(&bme280Config);
 
@@ -684,12 +712,14 @@ int main(void) {
 	if (bme280Status != BME280_OK) {
 		LOG_ERROR("BME280 initialization failed. Status: %d", bme280Status);
 
-		ssd1306_Fill(Black);
-		ssd1306_SetCursor(0, 0);
-		ssd1306_WriteString("BME280 ERROR", Font_7x10, White);
-		ssd1306_SetCursor(0, 20);
-		ssd1306_WriteString("Check I2C/Addr", Font_7x10, White);
-		ssd1306_UpdateScreen();
+		if (ssd1306_IsReady()) {
+			ssd1306_Fill(Black);
+			ssd1306_SetCursor(0, 0);
+			ssd1306_WriteString("BME280 ERROR", Font_7x10, White);
+			ssd1306_SetCursor(0, 20);
+			ssd1306_WriteString("Check I2C/Addr", Font_7x10, White);
+			ssd1306_UpdateScreen();
+		}
 
 		Error_Handler();
 	}
@@ -768,7 +798,7 @@ int main(void) {
 
 				uint8_t pwmPercent = (uint8_t) (pid.output + 0.5f);
 
-				displayMainMenu(temperatureSetPoint, temperature, pwmPercent);
+				UpdateOLED(pwmPercent);
 
 				SendTelemetry();
 

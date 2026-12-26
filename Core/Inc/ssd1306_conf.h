@@ -27,6 +27,8 @@
 // I2C Configuration
 #define SSD1306_I2C_PORT        hi2c1
 #define SSD1306_I2C_ADDR        (0x3C << 1)
+// A 128-byte page takes about 12 ms at 100 kHz.
+#define SSD1306_I2C_TIMEOUT_MS  30U
 
 // SPI Configuration
 //#define SSD1306_SPI_PORT        hspi1

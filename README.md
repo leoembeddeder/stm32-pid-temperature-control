@@ -281,6 +281,12 @@ Use `BME280_I2C_ADDR_GND` if SDO is connected to GND. Use `BME280_I2C_ADDR_VDDIO
 
 ## SSD1306 OLED Wiring
 
+The OLED is optional. At 100 kHz the driver uses a 30 ms I2C write timeout
+and stops sending the frame after the first transfer error. If the sensor
+is still readable, control and UART telemetry continue and the firmware
+retries OLED initialization after 5 seconds. A fault affecting the entire
+I2C bus can also prevent BME280 measurements.
+
 | OLED Pin | STM32 Connection |
 |---|---|
 | VCC | 3.3V |
@@ -554,6 +560,9 @@ LOAD_PID_FLASH
 ---
 
 ## UART Telemetry Format
+
+Both Debug and Release builds use newlib-nano with `-u _printf_float`.
+Keep this linker option enabled in STM32CubeIDE so `%f` fields are not empty.
 
 The STM32 sends normal telemetry data to the Python GUI in this format:
 
@@ -832,6 +841,24 @@ If STM32 returns a valid saved configuration, the GUI updates the `Set Point`, `
 
 ## GUI Graph
 
+Use **Min**, **Max** and **Step (°C)** above the plot, then press
+**Apply** or Enter. **Reset** restores −60 to 160 °C in 5 °C steps
+(45 marks including both endpoints). The step must be positive and divide
+the range evenly, with at most 501 marks.
+
+For wide ranges such as −100 to 900 °C in 5 °C steps (201 marks), the plot
+shows a window of the scale with approximately 18 pixels per division.
+Blue triangles above and below the temperature labels indicate where more
+of the scale is available. Click a triangle to move one division, drag the
+vertical scrollbar or use the mouse wheel over the graph. The PWM axis
+does not scroll. The view follows the
+measured temperature when it leaves the window until you scroll manually.
+Press **Apply** to center the view again and resume tracking.
+
+The scale is saved in `~/.stm32_pid_graph.json`, separately from PID
+settings. Changing it does not clear measurements, send UART commands,
+change the setpoint or extend the BME280 measurement range.
+
 The graph displays:
 
 - Temperature
@@ -1042,5 +1069,3 @@ Possible improvements:
 - Add separate fan and heater outputs for dual-mode control
 
 ---
-
-
