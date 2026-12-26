@@ -847,6 +847,9 @@ class PIDTemperatureControllerGUI:
         self.resize_temperature_view()
 
     def resize_temperature_view(self, _event=None):
+        # Reserve space for signed fractional labels with units on high-DPI screens.
+        left = min(0.25, max(0.125, 0.9 / self.figure.get_figwidth()))
+        self.figure.subplots_adjust(left=left)
         total = len(self.temperature_marks) - 1
         height = self.ax.bbox.height
         # Keep the original 45-mark scale fully visible in a normal window.
@@ -881,7 +884,7 @@ class PIDTemperatureControllerGUI:
         ticks = self.temperature_marks[first:last + 1]
         spacing_px = self.ax.bbox.height / self.visible_intervals
         font_size = min(10, max(8, spacing_px * 0.8) * 72 / self.figure.dpi)
-        self.ax.set_yticks(ticks, labels=[f"{v:.12g}" for v in ticks], fontsize=font_size)
+        self.ax.set_yticks(ticks, labels=[f"{v:.12g}°C" for v in ticks], fontsize=font_size)
         self.ax.set_ylim(ticks[0], ticks[-1])
         self.temperature_up.set_visible(last < total)
         self.temperature_down.set_visible(first > 0)
